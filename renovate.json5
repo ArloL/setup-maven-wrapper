@@ -1,0 +1,15 @@
+{
+    "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+    "addLabels": [
+        "{{manager}}",
+    ],
+    "extends": [
+        "config:recommended",
+        "customManagers:githubActionsVersions",
+    ],
+    "labels": [
+        "dependencies",
+    ],
+    "prConcurrentLimit": 10,
+    "prHourlyLimit": 5,
+}
