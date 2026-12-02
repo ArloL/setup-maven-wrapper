@@ -1,0 +1,27 @@
+name: Setup Maven wrapper
+description: >-
+  Downloads the Maven distribution of every Maven wrapper in the repository,
+  with retries and a cache, so a hiccup on Maven Central does not fail the
+  build that would otherwise download it.
+branding:
+  icon: download
+  color: blue
+runs:
+  using: composite
+  steps:
+  # Only zips are cached: the wrapper checks a zip against
+  # distributionSha256Sum before unpacking it, but runs an unpacked
+  # distribution without checking anything.
+  - id: restore
+    uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    with:
+      key: setup-maven-wrapper-${{ runner.os }}-${{ hashFiles('**/.mvn/wrapper/maven-wrapper.properties') }}
+      path: ${{ env.MAVEN_USER_HOME || '~/.m2' }}/wrapper/dists/*/*/*.zip
+  - id: download
+    shell: bash
+    run: bash "${GITHUB_ACTION_PATH}/setup-maven-wrapper.sh"
+  - if: steps.download.outputs.zips == 'true' && steps.restore.outputs.cache-hit != 'true'
+    uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    with:
+      key: ${{ steps.restore.outputs.cache-primary-key }}
+      path: ${{ env.MAVEN_USER_HOME || '~/.m2' }}/wrapper/dists/*/*/*.zip

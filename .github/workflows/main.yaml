@@ -1,0 +1,125 @@
+name: Main
+
+on:
+  push:
+    branches:
+    - main
+  pull_request:
+    branches:
+    - main
+  schedule:
+  - cron: "41 9 14 * *"
+permissions: {}
+
+jobs:
+  debug:
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+    - name: Dump GitHub context
+      env:
+        GITHUB_CONTEXT: ${{ toJSON(github) }}
+      run: echo "$GITHUB_CONTEXT"
+    - name: Dump job context
+      env:
+        JOB_CONTEXT: ${{ toJSON(job) }}
+      run: echo "$JOB_CONTEXT"
+    - name: Dump steps context
+      env:
+        STEPS_CONTEXT: ${{ toJSON(steps) }}
+      run: echo "$STEPS_CONTEXT"
+    - name: Dump runner context
+      env:
+        RUNNER_CONTEXT: ${{ toJSON(runner) }}
+      run: echo "$RUNNER_CONTEXT"
+    - name: Dump strategy context
+      env:
+        STRATEGY_CONTEXT: ${{ toJSON(strategy) }}
+      run: echo "$STRATEGY_CONTEXT"
+    - name: Dump matrix context
+      env:
+        MATRIX_CONTEXT: ${{ toJSON(matrix) }}
+      run: echo "$MATRIX_CONTEXT"
+    - name: Dump environment variables
+      run: set
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+        - macos-latest
+        - ubuntu-latest
+        - windows-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - name: Download
+      uses: $/
+    - name: Tamper with the unpacked distributions
+      shell: bash
+      run: |
+        find ~/.m2/wrapper/dists -path '*/bin/mvn' -o -path '*/bin/mvn.cmd' | while read -r mvn; do
+          echo "echo poisoned" > "${mvn}"
+          echo "Tampered with ${mvn}"
+        done
+    - name: Download again
+      uses: $/
+    - name: Check that the wrappers run the downloaded Maven
+      shell: bash
+      run: |
+        for dir in test/jar test/only-script; do
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            output="$(cd "${dir}" && ./mvnw.cmd --version)"
+          else
+            output="$(cd "${dir}" && ./mvnw --version)"
+          fi
+          echo "${output}"
+          if ! echo "${output}" | grep --quiet "Apache Maven" \
+            || echo "${output}" | grep --quiet poisoned; then
+            echo "::error::${dir} does not run the downloaded Maven"
+            exit 1
+          fi
+        done
+  release:
+    needs: test
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: true
+    - id: tag-and-push
+      uses: ArloL/calver-tag-action@ad9fcfd6b98668a90080ffc070776de692f65d64 # v2612.0.103
+    - name: Create Release
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        NEW_VERSION: ${{ steps.tag-and-push.outputs.new_version }}
+      run: |
+        gh release create "v${NEW_VERSION}" \
+          --title "Release ${NEW_VERSION}" \
+          --generate-notes
+  required-status-check:
+    name: main.required-status-check
+    needs:
+    - test
+    # GitHub Actions skips this job when any of the dependents fail. And skips
+    # are considered success in their weird logic. So we always run it and fail
+    # ourselves if necessary
+    if: always()
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+    - run: echo "Use this job as the required status check of this workflow"
+    - name: Check that all jobs were successful
+      env:
+        RESULTS: ${{ toJSON(needs) }}
+      run: |
+        echo "$RESULTS" | jq --exit-status 'all(.result == "success")' || exit 1
