@@ -10,6 +10,19 @@
     "labels": [
         "dependencies",
     ],
+    "minimumReleaseAge": "7 days",
     "prConcurrentLimit": 10,
     "prHourlyLimit": 5,
+    "schedule": [
+        "* * 20-23 * *",
+    ],
+    "vulnerabilityAlerts": {
+        "addLabels": [
+            "security",
+        ],
+        "minimumReleaseAge": "0 days",
+        "schedule": [
+            "at any time",
+        ],
+    },
 }
